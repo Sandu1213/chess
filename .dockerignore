@@ -1,0 +1,12 @@
+node_modules
+.next
+.npm-cache
+local-server.log
+dev-server.log
+data/store.json
+data/*.bak
+data/*.corrupt-*.bak
+docs
+*.tsbuildinfo
+.git
+.gitignore

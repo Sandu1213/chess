@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --page-bg: #050816;
+  --page-bg-soft: #091226;
+  --page-text: #e5eefb;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  background:
+    radial-gradient(circle at top, rgba(96, 165, 250, 0.18), transparent 30%),
+    radial-gradient(circle at right top, rgba(168, 85, 247, 0.14), transparent 32%),
+    linear-gradient(180deg, var(--page-bg-soft) 0%, var(--page-bg) 45%, #040611 100%);
+  color: var(--page-text);
+  font-family:
+    "Inter",
+    "Segoe UI",
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+::selection {
+  background: rgba(96, 165, 250, 0.36);
+  color: #fff;
+}

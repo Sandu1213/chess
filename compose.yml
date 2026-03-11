@@ -1,0 +1,15 @@
+services:
+  knightline-chess:
+    build: .
+    container_name: knightline-chess
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      AUTH_SECRET: ${AUTH_SECRET}
+      DATA_DIR: /app/data
+    volumes:
+      - ./data:/app/data
