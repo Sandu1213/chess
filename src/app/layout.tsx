@@ -1,9 +1,9 @@
-import type { Metadata } from "next";
+﻿import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Knightline Chess Arena",
-  description: "现代化国际象棋对战站点，支持机器人对练、悔棋、积分与排行榜。",
+  description: "在线国际象棋对局、账号积分与排行榜。",
 };
 
 export default function RootLayout({

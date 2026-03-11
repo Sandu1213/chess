@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 const files = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
 
@@ -60,7 +60,7 @@ export function Chessboard({
   const legalTargetSet = new Set(legalTargets);
 
   return (
-    <div className="rounded-[2rem] border border-[#8e673b]/70 bg-[linear-gradient(145deg,#7c542a,#452b14)] p-3.5 shadow-[inset_0_1px_0_rgba(255,245,228,0.12),0_25px_90px_rgba(15,23,42,0.55)]">
+    <div className="w-full rounded-[2rem] border border-[#8e673b]/70 bg-[linear-gradient(145deg,#7c542a,#452b14)] p-3.5 shadow-[inset_0_1px_0_rgba(255,245,228,0.12),0_25px_90px_rgba(15,23,42,0.55)]">
       <div className="grid grid-cols-8 overflow-hidden rounded-[1.4rem] border border-[#4d3018]/60">
         {board.map((row, rowIndex) =>
           row.map((piece, fileIndex) => {
@@ -78,7 +78,7 @@ export function Chessboard({
                 onClick={() => onSquareClick(square)}
                 aria-label={`棋盘位置 ${square}`}
                 className={[
-                  "group relative flex aspect-square items-center justify-center transition-all duration-150",
+                  "group relative flex aspect-square select-none items-center justify-center transition-all duration-150",
                   isDark
                     ? "bg-[repeating-linear-gradient(12deg,#a9774b_0_10px,#8b5d36_10px_20px,#b78352_20px_30px)] text-[#161311]"
                     : "bg-[repeating-linear-gradient(12deg,#dfbb8c_0_10px,#e8cba2_10px_20px,#d4ab78_20px_30px)] text-[#161311]",
