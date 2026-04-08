@@ -40,7 +40,7 @@ npm run test
 
 说明：
 
-1. `npm run build` 通过 [scripts/build-next.cjs](/E:/2026/chess/scripts/build-next.cjs) 执行生产构建
+1. `npm run build` 通过 [scripts/build-next.cjs](./scripts/build-next.cjs) 执行生产构建
 2. `npm run start` 会启动 `.next/standalone/server.js`
 
 ## 数据与运行时
@@ -61,7 +61,7 @@ npm run test
 3. `/healthz` 会实际检查 `store.json` 与 `runtime.json` 是否可读取
 4. 数据文件损坏时会先备份为 `.corrupt-时间戳.bak`，再返回失败
 5. `NODE_ENV=production` 时必须配置 `AUTH_SECRET`
-6. API 请求会先经过 [middleware.ts](/E:/2026/chess/middleware.ts)，用于匿名身份归一与代理来源兼容
+6. API 请求会先经过 [middleware.ts](./middleware.ts)，用于匿名身份归一与代理来源兼容
 
 ## 环境变量
 
@@ -83,4 +83,4 @@ npm run test
 3. Linux + systemd + Nginx
 
 详细部署说明见：
-[deploy_guide.md](/E:/2026/chess/deploy_guide.md)
+[deploy_guide.md](./deploy_guide.md)

@@ -21,16 +21,16 @@
 
 部署前建议重点关注以下文件：
 
-1. [package.json](/E:/2026/chess/package.json)
-2. [next.config.js](/E:/2026/chess/next.config.js)
-3. [scripts/build-next.cjs](/E:/2026/chess/scripts/build-next.cjs)
-4. [Dockerfile](/E:/2026/chess/Dockerfile)
-5. [compose.yml](/E:/2026/chess/compose.yml)
-6. [middleware.ts](/E:/2026/chess/middleware.ts)
-7. [instrumentation.ts](/E:/2026/chess/instrumentation.ts)
-8. [src/app/healthz/route.ts](/E:/2026/chess/src/app/healthz/route.ts)
-9. [deploy/nginx/knightline-chess.conf](/E:/2026/chess/deploy/nginx/knightline-chess.conf)
-10. [deploy/systemd/knightline-chess.service](/E:/2026/chess/deploy/systemd/knightline-chess.service)
+1. [package.json](./package.json)
+2. [next.config.js](./next.config.js)
+3. [scripts/build-next.cjs](./scripts/build-next.cjs)
+4. [Dockerfile](./Dockerfile)
+5. [compose.yml](./compose.yml)
+6. [middleware.ts](./middleware.ts)
+7. [instrumentation.ts](./instrumentation.ts)
+8. [src/app/healthz/route.ts](./src/app/healthz/route.ts)
+9. [deploy/nginx/knightline-chess.conf](./deploy/nginx/knightline-chess.conf)
+10. [deploy/systemd/knightline-chess.service](./deploy/systemd/knightline-chess.service)
 
 ## 4. 环境要求
 
@@ -81,7 +81,7 @@
 
 ### 5.3 关于 IP 与限流
 
-当前仓库的 API 请求会先经过 [middleware.ts](/E:/2026/chess/middleware.ts)，中间件会做两件关键事情：
+当前仓库的 API 请求会先经过 [middleware.ts](./middleware.ts)，中间件会做两件关键事情：
 
 1. 修正跨代理场景下的 `Origin` / `Referer`
 2. 为每个浏览器分配稳定的匿名身份，并把 API 请求统一归一为“真实转发 IP 或浏览器身份”
@@ -96,7 +96,7 @@
 
 ### 5.4 `.env.example`
 
-可参考 [`.env.example`](/E:/2026/chess/.env.example)：
+可参考 [`.env.example`](./.env.example)：
 
 ```env
 AUTH_SECRET=replace-with-a-long-random-secret
@@ -120,7 +120,7 @@ npm ci
 npm run build
 ```
 
-当前 `build` 实际调用的是 [scripts/build-next.cjs](/E:/2026/chess/scripts/build-next.cjs)。
+当前 `build` 实际调用的是 [scripts/build-next.cjs](./scripts/build-next.cjs)。
 
 这个脚本会：
 
@@ -150,7 +150,7 @@ node .next/standalone/server.js
 GET /healthz
 ```
 
-对应实现见 [src/app/healthz/route.ts](/E:/2026/chess/src/app/healthz/route.ts)。
+对应实现见 [src/app/healthz/route.ts](./src/app/healthz/route.ts)。
 
 这个接口不是固定返回成功，而是会实际检查：
 
@@ -163,7 +163,7 @@ GET /healthz
 
 ### 8.1 Dockerfile 说明
 
-[Dockerfile](/E:/2026/chess/Dockerfile) 当前采用三阶段构建：
+[Dockerfile](./Dockerfile) 当前采用三阶段构建：
 
 1. `deps`：安装依赖
 2. `builder`：执行 `npm run build`
@@ -178,7 +178,7 @@ GET /healthz
 
 ### 8.2 Compose 说明
 
-[compose.yml](/E:/2026/chess/compose.yml) 当前用于单机容器化运行，核心行为如下：
+[compose.yml](./compose.yml) 当前用于单机容器化运行，核心行为如下：
 
 1. 直接基于本仓库构建镜像
 2. 对外映射端口 `3000:3000`
@@ -255,7 +255,7 @@ DATA_DIR=/opt/knightline-chess/data
 
 ### 9.4 安装 systemd 服务
 
-模板文件见 [deploy/systemd/knightline-chess.service](/E:/2026/chess/deploy/systemd/knightline-chess.service)。
+模板文件见 [deploy/systemd/knightline-chess.service](./deploy/systemd/knightline-chess.service)。
 
 执行：
 
@@ -275,7 +275,7 @@ sudo journalctl -u knightline-chess -f
 
 ### 9.5 配置 Nginx
 
-模板文件见 [deploy/nginx/knightline-chess.conf](/E:/2026/chess/deploy/nginx/knightline-chess.conf)。
+模板文件见 [deploy/nginx/knightline-chess.conf](./deploy/nginx/knightline-chess.conf)。
 
 复制模板：
 
@@ -395,7 +395,7 @@ sudo systemctl reload nginx
 
 排查建议：
 
-1. 确认请求已经经过 [middleware.ts](/E:/2026/chess/middleware.ts)
+1. 确认请求已经经过 [middleware.ts](./middleware.ts)
 2. 确认代理继续传递了 `X-Forwarded-For` 与 `X-Real-IP`
 3. 确认浏览器没有阻止站点 Cookie
 4. 确认不是把应用直接暴露给了不受控上游
