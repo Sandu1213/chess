@@ -1,54 +1,47 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+﻿import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import type { NextRequest, NextResponse } from "next/server";
-import { getUserById, type PublicUser } from "./store";
+import { createSessionForUser, getUserBySessionId, revokeSession, type PublicUser } from "./store";
 
-const sessionCookieName = "knightline_session";
-const sessionSecret = process.env.AUTH_SECRET || "knightline-local-dev-secret";
+export const sessionCookieName = "knightline_session";
+const sessionCookieMaxAgeSeconds = 60 * 60 * 24 * 30;
 
-type SessionPayload = {
-  userId: string;
-  nickname: string;
-  issuedAt: string;
-};
+function getSessionSecret() {
+  const secret = process.env.AUTH_SECRET?.trim();
 
-function toBase64Url(value: string) {
-  return Buffer.from(value, "utf8").toString("base64url");
-}
+  if (secret) {
+    return secret;
+  }
 
-function fromBase64Url(value: string) {
-  return Buffer.from(value, "base64url").toString("utf8");
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("AUTH_SECRET must be configured in production.");
+  }
+
+  return "knightline-local-dev-secret";
 }
 
 function signValue(value: string) {
-  return createHmac("sha256", sessionSecret).update(value).digest("base64url");
+  return createHmac("sha256", getSessionSecret()).update(value).digest("base64url");
 }
 
-function createSessionToken(user: PublicUser) {
-  const payload: SessionPayload = {
-    userId: user.id,
-    nickname: user.nickname,
-    issuedAt: new Date().toISOString(),
-  };
-  const encodedPayload = toBase64Url(JSON.stringify(payload));
-  const signature = signValue(encodedPayload);
-  return `${encodedPayload}.${signature}`;
+function createSessionToken(sessionId: string) {
+  return `${sessionId}.${signValue(sessionId)}`;
 }
 
-function readSessionPayload(token?: string | null) {
+function readSignedSessionId(token?: string | null) {
   if (!token) {
     return null;
   }
 
-  const [encodedPayload, signature] = token.split(".");
+  const [sessionId, signature] = token.split(".");
 
-  if (!encodedPayload || !signature) {
+  if (!sessionId || !signature) {
     return null;
   }
 
-  const expectedSignature = signValue(encodedPayload);
-  const providedSignature = Buffer.from(signature);
-  const validSignature = Buffer.from(expectedSignature);
+  const expectedSignature = signValue(sessionId);
+  const providedSignature = Buffer.from(signature, "utf8");
+  const validSignature = Buffer.from(expectedSignature, "utf8");
 
   if (
     providedSignature.length !== validSignature.length ||
@@ -57,22 +50,20 @@ function readSessionPayload(token?: string | null) {
     return null;
   }
 
-  try {
-    return JSON.parse(fromBase64Url(encodedPayload)) as SessionPayload;
-  } catch {
-    return null;
-  }
+  return sessionId;
 }
 
 export function applySession(response: NextResponse, user: PublicUser) {
+  const session = createSessionForUser(user.id);
+
   response.cookies.set({
     name: sessionCookieName,
-    value: createSessionToken(user),
+    value: createSessionToken(session.id),
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
     path: "/",
-    maxAge: 60 * 60 * 24 * 30,
+    maxAge: sessionCookieMaxAgeSeconds,
   });
 }
 
@@ -88,25 +79,40 @@ export function clearSession(response: NextResponse) {
   });
 }
 
+export function getSessionIdFromRequest(request: NextRequest) {
+  const token = request.cookies.get(sessionCookieName)?.value;
+  return readSignedSessionId(token);
+}
+
 export async function getSessionUser() {
   const cookieStore = await cookies();
   const token = cookieStore.get(sessionCookieName)?.value;
-  const payload = readSessionPayload(token);
+  const sessionId = readSignedSessionId(token);
 
-  if (!payload) {
+  if (!sessionId) {
     return null;
   }
 
-  return getUserById(payload.userId);
+  return getUserBySessionId(sessionId);
 }
 
 export function getSessionUserFromRequest(request: NextRequest) {
-  const token = request.cookies.get(sessionCookieName)?.value;
-  const payload = readSessionPayload(token);
+  const sessionId = getSessionIdFromRequest(request);
 
-  if (!payload) {
+  if (!sessionId) {
     return null;
   }
 
-  return getUserById(payload.userId);
+  return getUserBySessionId(sessionId);
 }
+
+export function revokeSessionFromRequest(request: NextRequest) {
+  const sessionId = getSessionIdFromRequest(request);
+
+  if (!sessionId) {
+    return false;
+  }
+
+  return revokeSession(sessionId);
+}
+

@@ -1,9 +1,10 @@
-﻿"use client";
+"use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { LeaderboardPanel } from "@/components/leaderboard-panel";
+import { useLocale } from "@/components/locale-provider";
+import { SiteHeader } from "@/components/site-header";
 import type { LeaderboardEntry, PublicUser } from "@/lib/store";
 
 type LeaderboardPageProps = {
@@ -11,13 +12,27 @@ type LeaderboardPageProps = {
   user: PublicUser;
 };
 
-export function LeaderboardPage({
-  initialEntries,
-  user,
-}: LeaderboardPageProps) {
+export function LeaderboardPage({ initialEntries, user }: LeaderboardPageProps) {
   const router = useRouter();
+  const { locale } = useLocale();
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+
+  const text =
+    locale === "zh"
+      ? {
+          logoutFailed: "\u9000\u51fa\u5931\u8d25\u3002",
+          badge: "\u6392\u884c\u699c",
+          title: "Top 30 \u6392\u884c",
+          description: "\u53ea\u6709\u5df2\u767b\u5f55\u7528\u6237\u624d\u80fd\u67e5\u770b\u699c\u5355\u3002IP \u5730\u5740\u5df2\u505a\u63a9\u7801\u5904\u7406\uff0c\u4ec5\u5c55\u793a\u79ef\u5206\u8fbe\u5230 10 \u5206\u7684\u8d26\u53f7\u3002",
+        }
+      : {
+          logoutFailed: "Sign-out failed.",
+          badge: "Leaderboard",
+          title: "Top 30 Standings",
+          description:
+            "Only signed-in users can open the leaderboard. IP addresses are masked and only accounts with 10 or more points are listed.",
+        };
 
   async function handleLogout() {
     setPending(true);
@@ -28,12 +43,12 @@ export function LeaderboardPage({
       const payload = (await response.json()) as { message?: string };
 
       if (!response.ok) {
-        throw new Error(payload.message || "退出失败。");
+        throw new Error(payload.message || text.logoutFailed);
       }
 
       router.replace("/");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "退出失败。");
+      setMessage(error instanceof Error ? error.message : text.logoutFailed);
     } finally {
       setPending(false);
     }
@@ -41,47 +56,34 @@ export function LeaderboardPage({
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-[1500px] flex-col px-4 py-5 sm:px-6 lg:px-8">
+      <SiteHeader
+        activePage="leaderboard"
+        user={user}
+        pendingAction={pending}
+        onLogout={() => {
+          void handleLogout();
+        }}
+      />
+
       <section className="relative overflow-hidden rounded-[2rem] border border-white/10 bg-slate-950/55 px-6 py-8 shadow-[0_30px_120px_rgba(15,23,42,0.45)] backdrop-blur-2xl sm:px-8 lg:px-10">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(56,189,248,0.16),transparent_32%),radial-gradient(circle_at_bottom_right,rgba(99,102,241,0.18),transparent_28%)]" />
 
         <div className="relative space-y-8">
-          <header className="flex flex-col gap-5 rounded-[1.75rem] border border-white/10 bg-white/6 p-5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-4 rounded-[1.75rem] border border-white/10 bg-white/6 p-5">
+            <div className="inline-flex items-center gap-2 rounded-full border border-sky-400/20 bg-sky-400/10 px-4 py-2 text-xs font-semibold uppercase tracking-[0.25em] text-sky-100">
+              <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_18px_rgba(74,222,128,0.75)]" />
+              {text.badge}
+            </div>
             <div className="space-y-3">
-              <Link
-                href="/"
-                className="inline-flex h-11 items-center rounded-full border border-white/12 bg-white/6 px-5 text-sm font-semibold text-slate-100 transition hover:border-white/20 hover:bg-white/10"
-              >
-                返回对局
-              </Link>
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.26em] text-sky-200/70">
-                  排行榜
-                </p>
-                <h1 className="mt-3 text-4xl font-semibold tracking-tight text-white">
-                  Top 30 对局榜
-                </h1>
-                <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">
-                  这里展示积分达到 10 分的账号。排行榜为独立页面，仅登录后可查看。
-                </p>
+              <h1 className="text-4xl font-semibold tracking-tight text-white sm:text-5xl">{text.title}</h1>
+              <p className="max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">{text.description}</p>
+            </div>
+            {message ? (
+              <div className="rounded-[1.4rem] border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm text-rose-100">
+                {message}
               </div>
-            </div>
-
-            <div className="rounded-[1.5rem] border border-white/10 bg-slate-950/45 p-4">
-              <p className="text-lg font-semibold text-white">{user.nickname}</p>
-              <p className="mt-1 text-sm text-slate-300">
-                当前积分 {user.score} · 最近 IP {user.lastIp}
-              </p>
-              <button
-                type="button"
-                onClick={() => void handleLogout()}
-                disabled={pending}
-                className="mt-4 inline-flex h-11 items-center justify-center rounded-full border border-white/12 px-5 text-sm font-semibold text-slate-100 transition hover:border-white/20 hover:bg-white/8 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {pending ? "处理中..." : "退出登录"}
-              </button>
-              {message ? <p className="mt-3 text-sm text-rose-200">{message}</p> : null}
-            </div>
-          </header>
+            ) : null}
+          </div>
 
           <LeaderboardPanel currentUserId={user.id} entries={initialEntries} showHeader={false} />
         </div>

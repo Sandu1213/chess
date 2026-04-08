@@ -17,13 +17,19 @@
 /.next/
 /out/
 /.npm-cache/
+/.test-dist/
+/.overlay-test-dist/
 
 # production
 /build
-/data/store.json
+/data/
 /deploy
 /docs
 /local-server.log
+/local-dev.log
+/local-start.log
+/standalone.log
+
 # misc
 .DS_Store
 *.pem
@@ -43,3 +49,20 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local workspace artifacts
+/.omx/
+/.playwright-mcp/
+/scratchdir/
+/overlay-tests/
+/tsconfig.overlay-tests.json
+/ANONYMOUS_PRACTICE_FIX.md
+/anonymous-practice-fix.patch
+/apply-patch-write-test.txt
+/move-test-root.txt
+/root-edit-probe.txt
+/root-write-check.txt
+/write-probe.txt
+/temp-*.txt
+/*probe*.txt
+/overrides/lib/ip.ts

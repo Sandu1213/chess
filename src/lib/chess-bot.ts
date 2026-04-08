@@ -1,4 +1,4 @@
-import { Chess, type Move, type Square } from "chess.js";
+﻿import { Chess, type Move, type Square } from "chess.js";
 
 export type Difficulty = "easy" | "medium" | "hard";
 
@@ -14,6 +14,10 @@ export const difficultyLabels: Record<Difficulty, string> = {
   medium: "进阶",
   hard: "大师",
 };
+
+export function isDifficulty(value: string): value is Difficulty {
+  return value === "easy" || value === "medium" || value === "hard";
+}
 
 function toPromotionPiece(
   promotion?: string,

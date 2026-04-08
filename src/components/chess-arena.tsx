@@ -1,154 +1,295 @@
 ﻿"use client";
 
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Chess, type Square } from "chess.js";
 import { useEffect, useRef, useState } from "react";
-import { AuthPanel } from "@/components/auth-panel";
+import { AuthDialog } from "@/components/auth-dialog";
+import { BoardThemeSelector } from "@/components/board-theme-selector";
 import { Chessboard } from "@/components/chessboard";
+import { useLocale } from "@/components/locale-provider";
+import { SiteHeader } from "@/components/site-header";
 import {
-  chooseBotMove,
-  difficultyLabels,
-  type Difficulty,
-} from "@/lib/chess-bot";
+  boardThemeStorageKey,
+  defaultBoardTheme,
+  isBoardTheme,
+  type BoardTheme,
+} from "@/lib/board-theme";
+import type { Difficulty } from "@/lib/chess-bot";
+import type { PracticeSessionState } from "@/lib/practice";
 import type { PublicUser } from "@/lib/store";
 
 type AuthMode = "register" | "login";
-
-type MovePair = {
-  turn: number;
-  white: string;
-  black: string;
-};
-
-type BannerState = {
-  tone: "info" | "success" | "error";
-  text: string;
-} | null;
-
-const startFen = new Chess().fen();
+type MovePair = { turn: number; white: string; black: string };
+type BannerState = { tone: "info" | "success" | "error"; text: string } | null;
 
 function buildMovePairs(history: string[]) {
   const pairs: MovePair[] = [];
-
   for (let index = 0; index < history.length; index += 2) {
-    pairs.push({
-      turn: index / 2 + 1,
-      white: history[index],
-      black: history[index + 1] ?? "",
-    });
+    pairs.push({ turn: index / 2 + 1, white: history[index], black: history[index + 1] ?? "" });
   }
-
   return pairs;
 }
 
-function getStatusText(game: Chess, isBotThinking: boolean) {
-  if (game.isCheckmate()) {
-    return game.turn() === "b" ? "将死，你拿下了这一局。" : "将死，AI 赢下了这一局。";
-  }
-
-  if (game.isStalemate()) {
-    return "和棋，无子可动。";
-  }
-
-  if (game.isDraw()) {
-    return "和棋，当前局面满足和棋条件。";
-  }
-
-  if (isBotThinking) {
-    return game.isCheck() ? "你已将军，AI 正在寻找应对手段。" : "AI 正在思考下一步。";
-  }
-
-  return game.isCheck() ? "轮到你落子，当前正在被将军。" : "轮到你落子，白方先行。";
-}
-
 function getBannerClasses(tone: NonNullable<BannerState>["tone"]) {
-  if (tone === "success") {
-    return "border-emerald-400/20 bg-emerald-400/10 text-emerald-200";
-  }
-
-  if (tone === "error") {
-    return "border-rose-400/20 bg-rose-400/10 text-rose-200";
-  }
-
+  if (tone === "success") return "border-emerald-400/20 bg-emerald-400/10 text-emerald-200";
+  if (tone === "error") return "border-rose-400/20 bg-rose-400/10 text-rose-200";
   return "border-sky-400/20 bg-sky-400/10 text-sky-100";
 }
 
 function normalizeRedirectPath(path: string | null) {
-  if (!path || !path.startsWith("/") || path.startsWith("//")) {
-    return null;
-  }
-
+  if (!path || !path.startsWith("/") || path.startsWith("//")) return null;
   return path;
 }
 
-type ChessArenaProps = {
-  initialUser: PublicUser | null;
-};
+function getInitialBoardTheme() {
+  if (typeof window === "undefined") return defaultBoardTheme;
+  try {
+    const storedTheme = window.localStorage.getItem(boardThemeStorageKey);
+    return storedTheme && isBoardTheme(storedTheme) ? storedTheme : defaultBoardTheme;
+  } catch {
+    return defaultBoardTheme;
+  }
+}
+
+function getDifficultyLabels(locale: "zh" | "en"): Record<Difficulty, string> {
+  return locale === "zh"
+    ? { easy: "\u5165\u95e8", medium: "\u8fdb\u9636", hard: "\u5927\u5e08" }
+    : { easy: "Starter", medium: "Advanced", hard: "Master" };
+}
+
+type ChessArenaProps = { initialUser: PublicUser | null };
 
 export function ChessArena({ initialUser }: ChessArenaProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const gameRef = useRef(new Chess());
-  const snapshotsRef = useRef<string[]>([startFen]);
-  const timerRef = useRef<number | null>(null);
+  const { locale } = useLocale();
   const winReportedRef = useRef(false);
 
+  const copy =
+    locale === "zh"
+      ? {
+          badge: "\u966a\u7ec3\u6a21\u5f0f",
+          title: "AI \u56fd\u9645\u8c61\u68cb\u966a\u7ec3",
+          desc: "\u672a\u767b\u5f55\u4e5f\u80fd\u76f4\u63a5\u5f00\u5c40\uff0c\u767b\u5f55\u540e\u7684\u80dc\u5c40\u4f1a\u8ba1\u5165\u79ef\u5206\u4e0e\u6392\u884c\u699c\u3002",
+          initBanner: "\u672a\u767b\u5f55\u4e5f\u53ef\u4ee5\u76f4\u63a5\u5f00\u59cb\u5bf9\u7ec3\u3002",
+          account: "\u8d26\u53f7\u8fdb\u5ea6",
+          progress: "\u89e3\u9501\u8fdb\u5ea6",
+          status: "\u5f53\u524d\u72b6\u6001",
+          white: "\u4f60\u6267\u767d\u68cb",
+          ai: (label: string) => `AI \u96be\u5ea6\uff1a${label}`,
+          difficulty: "\u96be\u5ea6",
+          undo: "\u6094\u68cb",
+          start: "\u5f00\u59cb\u5bf9\u7ec3",
+          restart: "\u91cd\u5f00",
+          fullscreen: "\u5168\u5c4f\u68cb\u76d8",
+          exitFullscreen: "\u53d6\u6d88\u5168\u5c4f",
+          theme: "\u966a\u7ec3\u3001\u771f\u4eba\u5bf9\u6218\u548c\u5168\u5c4f\u68cb\u76d8\u5171\u4eab\u540c\u4e00\u5957\u4e3b\u9898\u3002",
+          info: "\u5bf9\u5c40\u4fe1\u606f",
+          turns: "\u5df2\u5b8c\u6210\u56de\u5408\u6570",
+          moves: "\u7740\u6cd5\u8bb0\u5f55",
+          movesEmpty: "\u5f00\u59cb\u843d\u5b50\u540e\uff0c\u8fd9\u91cc\u4f1a\u8bb0\u5f55\u53cc\u65b9\u7684\u7740\u6cd5\u3002",
+          noSessionTitle: "\u5f53\u524d\u8fd8\u6ca1\u6709\u5bf9\u7ec3\u68cb\u5c40",
+          noSessionBody: "\u521d\u59cb\u5316\u5931\u8d25\u65f6\uff0c\u70b9\u51fb\u4e0b\u65b9\u6309\u94ae\u5373\u53ef\u4ee5\u6e38\u5ba2\u8eab\u4efd\u91cd\u65b0\u5f00\u59cb\u3002",
+          guestWin: "\u6e38\u5ba2\u6a21\u5f0f\u83b7\u80dc\u4e0d\u4f1a\u7d2f\u8ba1\u79ef\u5206\uff0c\u767b\u5f55\u540e\u518d\u8d62\u5373\u53ef\u4e0a\u699c\u3002",
+          scoreDone: "\u4f60\u5df2\u89e3\u9501\u6392\u884c\u699c\u3002",
+          scoreGap: (gap: number) => `\u518d\u8d62 ${gap} \u5206\u5373\u53ef\u89e3\u9501\u6392\u884c\u699c\u3002`,
+          towardBoard: (gap: number) =>
+            gap === 0 ? "\u4f60\u5df2\u8fbe\u5230\u4e0a\u699c\u95e8\u69db\u3002" : `\u518d\u8d62 ${gap} \u5206\u5373\u53ef\u4e0a\u699c\u3002`,
+          recentIp: (ip: string) => `\u6700\u8fd1 IP\uff1a${ip}`,
+          created: "\u65b0\u7684\u5bf9\u7ec3\u68cb\u5c40\u5df2\u5f00\u59cb\u3002",
+          changed: (label: string) => `\u96be\u5ea6\u5df2\u5207\u6362\u4e3a ${label}\u3002`,
+          undoDone: "\u5df2\u6094\u68cb\u5230\u4e0a\u4e00\u4e2a\u53ef\u64cd\u4f5c\u56de\u5408\u3002",
+          registerDone: "\u6ce8\u518c\u5b8c\u6210\uff0c\u5df2\u81ea\u52a8\u767b\u5f55\u3002",
+          loginDone: (nickname: string) => `\u6b22\u8fce\u56de\u6765\uff0c${nickname}\u3002`,
+          logoutDone: "\u5df2\u9000\u51fa\u767b\u5f55\uff0c\u4f60\u4ecd\u53ef\u7ee7\u7eed\u6e38\u5ba2\u5bf9\u7ec3\u3002",
+          needVersus: "\u767b\u5f55\u540e\u624d\u80fd\u8fdb\u5165\u771f\u4eba\u5bf9\u6218\u3002",
+          needLeaderboard: "\u767b\u5f55\u540e\u624d\u80fd\u67e5\u770b\u6392\u884c\u699c\u3002",
+          statusReady: "\u70b9\u51fb\u201c\u5f00\u59cb\u5bf9\u7ec3\u201d\u4ee5\u521b\u5efa\u65b0\u68cb\u5c40\u3002",
+          statusBusy: "\u6b63\u5728\u521b\u5efa\u6216\u540c\u6b65\u5bf9\u5c40...",
+          statusWin: "\u5bf9\u5c40\u7ed3\u675f\uff0c\u4f60\u8d62\u4e0b\u4e86\u8fd9\u76d8\u3002",
+          statusLose: "\u5bf9\u5c40\u7ed3\u675f\uff0cAI \u8d62\u4e0b\u4e86\u8fd9\u76d8\u3002",
+          statusDraw: "\u5bf9\u5c40\u7ed3\u675f\uff0c\u53cc\u65b9\u548c\u68cb\u3002",
+          statusCheck: "\u5f53\u524d\u5c40\u9762\u6b63\u5904\u4e8e\u5c06\u519b\u72b6\u6001\u3002",
+          statusTurn: "\u8f6e\u5230\u4f60\u8d70\u5b50\u3002",
+          failed: {
+            request: "\u8bf7\u6c42\u5931\u8d25\u3002",
+            create: "\u521b\u5efa\u5bf9\u7ec3\u5931\u8d25\u3002",
+            move: "\u843d\u5b50\u5931\u8d25\u3002",
+            undo: "\u6094\u68cb\u5931\u8d25\u3002",
+            auth: "\u767b\u5f55\u6216\u6ce8\u518c\u5931\u8d25\u3002",
+            logout: "\u9000\u51fa\u767b\u5f55\u5931\u8d25\u3002",
+          },
+          working: "\u5904\u7406\u4e2d...",
+          points: "\u5206",
+        }
+      : {
+          badge: "Practice Mode",
+          title: "AI Chess Practice",
+          desc: "Start immediately as a guest. Signed-in wins count toward your score and the leaderboard.",
+          initBanner: "Guests can start practice immediately.",
+          account: "Account progress",
+          progress: "Unlock progress",
+          status: "Current status",
+          white: "You play White",
+          ai: (label: string) => `AI level: ${label}`,
+          difficulty: "Difficulty",
+          undo: "Undo",
+          start: "Start practice",
+          restart: "Restart",
+          fullscreen: "Fullscreen board",
+          exitFullscreen: "Exit fullscreen",
+          theme: "Practice, PvP, and fullscreen boards all share the same theme.",
+          info: "Match info",
+          turns: "Completed turns",
+          moves: "Move history",
+          movesEmpty: "Moves will appear here once the game starts.",
+          noSessionTitle: "No practice game yet",
+          noSessionBody: "If session creation fails, use the button below to start a new guest game.",
+          guestWin: "Guest wins do not add score. Sign in and win again to reach the leaderboard.",
+          scoreDone: "You have unlocked the leaderboard.",
+          scoreGap: (gap: number) => `Win ${gap} more point${gap === 1 ? "" : "s"} to unlock the leaderboard.`,
+          towardBoard: (gap: number) =>
+            gap === 0 ? "You have reached the leaderboard threshold." : `Win ${gap} more point${gap === 1 ? "" : "s"} to enter the leaderboard.`,
+          recentIp: (ip: string) => `Recent IP: ${ip}`,
+          created: "A new practice game has started.",
+          changed: (label: string) => `Difficulty switched to ${label}.`,
+          undoDone: "Undid to the previous playable turn.",
+          registerDone: "Account created and signed in.",
+          loginDone: (nickname: string) => `Welcome back, ${nickname}.`,
+          logoutDone: "Signed out. You can keep practicing as a guest.",
+          needVersus: "Sign in to enter live PvP.",
+          needLeaderboard: "Sign in to view the leaderboard.",
+          statusReady: "Click start practice to create a new game.",
+          statusBusy: "Creating or syncing the practice game...",
+          statusWin: "Game over. You won this practice game.",
+          statusLose: "Game over. The AI won this practice game.",
+          statusDraw: "Game over. The practice game ended in a draw.",
+          statusCheck: "The current position is in check.",
+          statusTurn: "Your move.",
+          failed: {
+            request: "Request failed.",
+            create: "Unable to create the practice game.",
+            move: "Move failed.",
+            undo: "Undo failed.",
+            auth: "Sign-in or registration failed.",
+            logout: "Sign-out failed.",
+          },
+          working: "Working...",
+          points: "pts",
+        };
+
+  const difficultyLabels = getDifficultyLabels(locale);
   const [difficulty, setDifficulty] = useState<Difficulty>("medium");
+  const [practice, setPractice] = useState<PracticeSessionState | null>(null);
   const [user, setUser] = useState<PublicUser | null>(initialUser);
   const [authMode, setAuthMode] = useState<AuthMode>("login");
   const [authPending, setAuthPending] = useState(false);
+  const [authErrorMessage, setAuthErrorMessage] = useState<string | null>(null);
+  const [actionPending, setActionPending] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [postAuthRedirect, setPostAuthRedirect] = useState<string | null>(null);
-  const [scorePending, setScorePending] = useState(false);
-  const [isBotThinking, setIsBotThinking] = useState(false);
   const [isImmersiveMode, setIsImmersiveMode] = useState(false);
-  const [fen, setFen] = useState(startFen);
-  const [movePairs, setMovePairs] = useState<MovePair[]>([]);
-  const [snapshots, setSnapshots] = useState<string[]>([startFen]);
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
   const [legalTargets, setLegalTargets] = useState<string[]>([]);
-  const [statusText, setStatusText] = useState("轮到你落子，白方先行。");
-  const [banner, setBanner] = useState<BannerState>({
-    tone: "info",
-    text: "点击白方棋子开始对局，支持悔棋、重开、全屏与账号积分。",
-  });
+  const [boardTheme, setBoardTheme] = useState<BoardTheme>(defaultBoardTheme);
+  const [banner, setBanner] = useState<BannerState>(null);
 
   useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-      }
-    };
+    setBanner((current) => current ?? { tone: "info", text: copy.initBanner });
+  }, [copy.initBanner]);
+
+  useEffect(() => {
+    setBoardTheme(getInitialBoardTheme());
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(boardThemeStorageKey, boardTheme);
+    } catch {}
+  }, [boardTheme]);
+
+
+  function closeAuthModal() {
+    setIsAuthModalOpen(false);
+    setPostAuthRedirect(null);
+    setAuthErrorMessage(null);
+  }
+
+  function handleAuthModeChange(mode: AuthMode) {
+    setAuthMode(mode);
+    setAuthErrorMessage(null);
+  }
+
+  function getStatusText(session: PracticeSessionState | null) {
+    if (!session) return actionPending ? copy.statusBusy : copy.statusReady;
+    if (actionPending) return copy.statusBusy;
+    if (session.status === "finished") {
+      if (session.winner === "player") return copy.statusWin;
+      if (session.winner === "bot") return copy.statusLose;
+      return copy.statusDraw;
+    }
+    return new Chess(session.fen).isCheck() ? copy.statusCheck : copy.statusTurn;
+  }
+
+  async function fetchJson<T>(input: RequestInfo | URL, init?: RequestInit) {
+    const response = await fetch(input, {
+      cache: "no-store",
+      ...init,
+      headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    });
+    const payload = (await response.json().catch(() => ({}))) as T & { message?: string };
+    if (!response.ok) throw new Error(payload.message || copy.failed.request);
+    return payload;
+  }
+
+  async function createSession(nextDifficulty = difficulty, successMessage?: string) {
+    setActionPending(true);
+    try {
+      const payload = await fetchJson<{ session: PracticeSessionState }>("/api/game/session", {
+        method: "POST",
+        body: JSON.stringify({ difficulty: nextDifficulty }),
+      });
+      winReportedRef.current = false;
+      setPractice(payload.session);
+      setSelectedSquare(null);
+      setLegalTargets([]);
+      if (successMessage) setBanner({ tone: "info", text: successMessage });
+      return true;
+    } catch (error) {
+      setPractice(null);
+      setSelectedSquare(null);
+      setLegalTargets([]);
+      setBanner({ tone: "error", text: error instanceof Error ? error.message : copy.failed.create });
+      return false;
+    } finally {
+      setActionPending(false);
+    }
+  }
+  useEffect(() => {
+    void createSession();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     const auth = searchParams.get("auth");
-
-    if (auth !== "login" && auth !== "register") {
-      return;
-    }
+    if (auth !== "login" && auth !== "register") return;
 
     setAuthMode(auth);
+    setAuthErrorMessage(null);
     setIsAuthModalOpen(true);
     setPostAuthRedirect(normalizeRedirectPath(searchParams.get("redirect")));
 
     const nextParams = new URLSearchParams(searchParams.toString());
     nextParams.delete("auth");
     nextParams.delete("redirect");
-
     const nextQuery = nextParams.toString();
     router.replace(nextQuery ? `/?${nextQuery}` : "/", { scroll: false });
   }, [router, searchParams]);
 
   useEffect(() => {
-    if (!isAuthModalOpen && !isImmersiveMode) {
-      return;
-    }
-
+    if (!isAuthModalOpen && !isImmersiveMode) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-
     return () => {
       document.body.style.overflow = previousOverflow;
     };
@@ -156,181 +297,77 @@ export function ChessArena({ initialUser }: ChessArenaProps) {
 
   useEffect(() => {
     function handleKeydown(event: KeyboardEvent) {
-      if (event.key !== "Escape") {
-        return;
-      }
-
+      if (event.key !== "Escape") return;
       if (isAuthModalOpen) {
-        setIsAuthModalOpen(false);
-        setPostAuthRedirect(null);
+        closeAuthModal();
         return;
       }
-
-      if (isImmersiveMode) {
-        setIsImmersiveMode(false);
-      }
+      if (isImmersiveMode) setIsImmersiveMode(false);
     }
 
     window.addEventListener("keydown", handleKeydown);
     return () => window.removeEventListener("keydown", handleKeydown);
   }, [isAuthModalOpen, isImmersiveMode]);
 
-  function openAuthModal(mode: AuthMode, redirectPath?: string) {
-    setAuthMode(mode);
-    setIsAuthModalOpen(true);
-    setPostAuthRedirect(normalizeRedirectPath(redirectPath ?? null));
-  }
-
-  function closeAuthModal() {
-    setIsAuthModalOpen(false);
-    setPostAuthRedirect(null);
-  }
-
-  function clearTimer() {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  }
-
-  function syncGameState(nextThinking = false) {
-    const game = gameRef.current;
-    setFen(game.fen());
-    setMovePairs(buildMovePairs(game.history()));
-    setStatusText(getStatusText(game, nextThinking));
-    setSelectedSquare(null);
-    setLegalTargets([]);
-  }
-
-  function pushSnapshot() {
-    const nextSnapshots = [...snapshotsRef.current, gameRef.current.fen()];
-    snapshotsRef.current = nextSnapshots;
-    setSnapshots(nextSnapshots);
-  }
-
-  async function handleGameOver() {
-    const game = gameRef.current;
-    const playerWon = game.isCheckmate() && game.turn() === "b";
-
-    if (playerWon) {
-      if (!user) {
-        setBanner({
-          tone: "success",
-          text: "你赢了。登录或注册后即可累计积分，并在达到 10 分后查看排行榜。",
-        });
-        return;
-      }
-
-      if (winReportedRef.current) {
-        return;
-      }
-
-      winReportedRef.current = true;
-      setScorePending(true);
-
-      try {
-        const response = await fetch("/api/game/win", {
-          method: "POST",
-        });
-        const payload = (await response.json()) as {
-          message?: string;
-          user?: PublicUser;
-        };
-
-        if (!response.ok || !payload.user) {
-          throw new Error(payload.message || "积分记录失败。");
-        }
-
-        setUser(payload.user);
-
-        const gap = Math.max(0, 10 - payload.user.score);
-        setBanner({
-          tone: "success",
-          text:
-            gap === 0
-              ? "胜利，积分 +1。你已解锁排行榜，可从顶部菜单查看。"
-              : `胜利，积分 +1。再赢 ${gap} 局即可进入排行榜。`,
-        });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "积分记录失败。";
-        setBanner({
-          tone: "error",
-          text: `你赢了，但积分写入失败：${message}`,
-        });
-      } finally {
-        setScorePending(false);
-      }
-
+  async function maybeRecordWin(nextSession: PracticeSessionState) {
+    if (nextSession.winner !== "player") {
+      setBanner({ tone: nextSession.winner === "bot" ? "error" : "info", text: nextSession.winner === "bot" ? copy.statusLose : copy.statusDraw });
       return;
     }
 
-    if (game.isCheckmate()) {
-      setBanner({
-        tone: "error",
-        text: "本局结束，AI 获胜。试试悔棋、切换难度，或直接重开一局。",
+    if (!user) {
+      setBanner({ tone: "success", text: copy.guestWin });
+      return;
+    }
+
+    if (nextSession.rewarded || winReportedRef.current) return;
+    winReportedRef.current = true;
+
+    try {
+      const payload = await fetchJson<{ user: PublicUser }>("/api/game/win", {
+        method: "POST",
+        body: JSON.stringify({ sessionId: nextSession.id }),
       });
-      return;
-    }
+      const gap = Math.max(0, 10 - payload.user.score);
+      setUser(payload.user);
+      setPractice((current) => (current ? { ...current, rewarded: true } : current));
+      setBanner({ tone: "success", text: gap === 0 ? copy.scoreDone : copy.scoreGap(gap) });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : copy.failed.request;
+      const recovered = await recoverPracticeSessionIfNeeded(message);
 
-    setBanner({
-      tone: "info",
-      text: "本局和棋。你可以悔棋继续，也可以直接重开新局。",
-    });
+      if (!recovered) {
+        setBanner({ tone: "error", text: message });
+      }
+    }
   }
 
-  function scheduleBotMove() {
-    clearTimer();
-    setIsBotThinking(true);
-    setStatusText(getStatusText(gameRef.current, true));
-
-    timerRef.current = window.setTimeout(async () => {
-      const game = gameRef.current;
-
-      if (game.turn() !== "b" || game.isGameOver()) {
-        setIsBotThinking(false);
-        syncGameState(false);
-        return;
-      }
-
-      const botMove = chooseBotMove(game.fen(), difficulty);
-
-      if (!botMove) {
-        setIsBotThinking(false);
-        syncGameState(false);
-        await handleGameOver();
-        return;
-      }
-
-      game.move({
-        from: botMove.from,
-        to: botMove.to,
-        promotion: botMove.promotion,
-      });
-      pushSnapshot();
-      setIsBotThinking(false);
-      syncGameState(false);
-
-      if (game.isGameOver()) {
-        await handleGameOver();
-      }
-    }, 520);
+  function isMissingPracticeSessionMessage(message: string) {
+    return (
+      message.includes("Missing practice session id.") ||
+      message.includes("\u7f3a\u5c11\u7ec3\u4e60\u5bf9\u5c40\u7f16\u53f7") ||
+      message.includes("\u7ec3\u4e60\u5bf9\u5c40\u5df2\u5931\u6548")
+    );
   }
 
-  function handleSquareClick(square: string) {
-    const game = gameRef.current;
-
-    if (game.turn() !== "w" || isBotThinking) {
-      return;
+  async function recoverPracticeSessionIfNeeded(message: string) {
+    if (!isMissingPracticeSessionMessage(message)) {
+      return false;
     }
 
+    return createSession(difficulty, copy.created);
+  }
+
+  async function handleSquareClick(square: string) {
+    if (!practice || practice.status !== "playing" || actionPending) return;
+
+    const game = new Chess(practice.fen);
     const clickedPiece = game.get(square as Square);
 
     if (!selectedSquare) {
       if (clickedPiece?.color === "w") {
         setSelectedSquare(square);
-        setLegalTargets(
-          game.moves({ square: square as Square, verbose: true }).map((move) => move.to),
-        );
+        setLegalTargets(game.moves({ square: square as Square, verbose: true }).map((move) => move.to));
       }
       return;
     }
@@ -343,117 +380,108 @@ export function ChessArena({ initialUser }: ChessArenaProps) {
 
     if (clickedPiece?.color === "w") {
       setSelectedSquare(square);
-      setLegalTargets(
-        game.moves({ square: square as Square, verbose: true }).map((move) => move.to),
-      );
+      setLegalTargets(game.moves({ square: square as Square, verbose: true }).map((move) => move.to));
       return;
     }
 
-    const move = game.move({
-      from: selectedSquare as Square,
-      to: square as Square,
-      promotion: "q",
-    });
+    const move = game.move({ from: selectedSquare as Square, to: square as Square, promotion: "q" });
+    if (!move) return;
 
-    if (!move) {
-      return;
+    setActionPending(true);
+    setSelectedSquare(null);
+    setLegalTargets([]);
+
+    try {
+      const payload = await fetchJson<{ session: PracticeSessionState }>("/api/game/session", {
+        method: "PATCH",
+        body: JSON.stringify({
+          action: "move",
+          sessionId: practice.id,
+          from: move.from,
+          to: move.to,
+          promotion: move.promotion,
+          difficulty,
+        }),
+      });
+      setPractice(payload.session);
+      if (payload.session.status === "finished") await maybeRecordWin(payload.session);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : copy.failed.move;
+      const recovered = await recoverPracticeSessionIfNeeded(message);
+
+      if (!recovered) {
+        setBanner({ tone: "error", text: message });
+      }
+    } finally {
+      setActionPending(false);
     }
-
-    pushSnapshot();
-    syncGameState(false);
-
-    if (game.isGameOver()) {
-      void handleGameOver();
-      return;
-    }
-
-    scheduleBotMove();
   }
 
-  function handleUndo() {
-    clearTimer();
-    setIsBotThinking(false);
+  async function handleUndo() {
+    if (!practice) return;
+    setActionPending(true);
+    try {
+      const payload = await fetchJson<{ session: PracticeSessionState }>("/api/game/session", {
+        method: "PATCH",
+        body: JSON.stringify({ action: "undo", sessionId: practice.id }),
+      });
+      setPractice(payload.session);
+      setSelectedSquare(null);
+      setLegalTargets([]);
+      setBanner({ tone: "info", text: copy.undoDone });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : copy.failed.undo;
+      const recovered = await recoverPracticeSessionIfNeeded(message);
 
-    const game = gameRef.current;
-    const historyLength = game.history().length;
-
-    if (historyLength === 0) {
-      return;
+      if (!recovered) {
+        setBanner({ tone: "error", text: message });
+      }
+    } finally {
+      setActionPending(false);
     }
-
-    const stepsToUndo = game.turn() === "w" ? 2 : 1;
-    const actualSteps = Math.min(historyLength, stepsToUndo);
-    const nextSnapshotLength = Math.max(1, snapshotsRef.current.length - actualSteps);
-    const nextFen = snapshotsRef.current[nextSnapshotLength - 1];
-
-    game.load(nextFen);
-    snapshotsRef.current = snapshotsRef.current.slice(0, nextSnapshotLength);
-    setSnapshots(snapshotsRef.current);
-    syncGameState(false);
-    setBanner({
-      tone: "info",
-      text: "已悔棋，你可以重新组织这一波攻势。",
-    });
   }
 
-  function handleRestart() {
-    clearTimer();
-    setIsBotThinking(false);
-    winReportedRef.current = false;
-    gameRef.current = new Chess();
-    snapshotsRef.current = [startFen];
-    setSnapshots([startFen]);
-    syncGameState(false);
-    setBanner({
-      tone: "info",
-      text: "新对局已开始，祝你这一盘旗开得胜。",
-    });
+  async function handleRestart() {
+    await createSession(difficulty, copy.created);
+  }
+
+  async function handleSetDifficulty(value: Difficulty) {
+    setDifficulty(value);
+    setBanner({ tone: "info", text: copy.changed(difficultyLabels[value]) });
+    if (!practice) return;
+    try {
+      const payload = await fetchJson<{ session: PracticeSessionState }>("/api/game/session", {
+        method: "PATCH",
+        body: JSON.stringify({ action: "set-difficulty", sessionId: practice.id, difficulty: value }),
+      });
+      setPractice(payload.session);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : copy.failed.request;
+      const recovered = await recoverPracticeSessionIfNeeded(message);
+
+      if (!recovered) {
+        setBanner({ tone: "error", text: message });
+      }
+    }
   }
 
   async function handleAuthenticate(mode: AuthMode, nickname: string, password: string) {
     setAuthPending(true);
-
     try {
-      const response = await fetch(`/api/auth/${mode}`, {
+      const payload = await fetchJson<{ user: PublicUser }>(`/api/auth/${mode}`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          nickname,
-          password,
-        }),
+        body: JSON.stringify({ nickname, password }),
       });
-      const payload = (await response.json()) as {
-        message?: string;
-        user?: PublicUser;
-      };
-
-      if (!response.ok || !payload.user) {
-        throw new Error(payload.message || "认证失败。");
-      }
-
       const redirectPath = postAuthRedirect;
       setUser(payload.user);
-      setIsAuthModalOpen(false);
-      setPostAuthRedirect(null);
-      setBanner({
-        tone: "success",
-        text:
-          mode === "register"
-            ? "注册成功。胜利积分将从当前账号开始累计。"
-            : `欢迎回来，${payload.user.nickname}。`,
-      });
-
-      if (redirectPath) {
-        router.push(redirectPath);
-      }
+      setAuthErrorMessage(null);
+      closeAuthModal();
+      setBanner({ tone: "success", text: mode === "register" ? copy.registerDone : copy.loginDone(payload.user.nickname) });
+      if (redirectPath) router.push(redirectPath);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "认证失败。";
-      setBanner({
-        tone: "error",
-        text: message,
-      });
+      const message = error instanceof Error ? error.message : copy.failed.auth;
+      setAuthErrorMessage(message);
+      setBanner({ tone: "error", text: message });
     } finally {
       setAuthPending(false);
     }
@@ -461,343 +489,204 @@ export function ChessArena({ initialUser }: ChessArenaProps) {
 
   async function handleLogout() {
     setAuthPending(true);
-
     try {
-      const response = await fetch("/api/auth/logout", { method: "POST" });
-      const payload = (await response.json()) as { message?: string };
-
-      if (!response.ok) {
-        throw new Error(payload.message || "退出失败。");
-      }
-
+      await fetchJson<{ ok: true }>("/api/auth/logout", { method: "POST", body: JSON.stringify({}) });
       setUser(null);
-      setBanner({
-        tone: "info",
-        text: "你已退出登录，当前仍可继续进行游客对局。",
-      });
+      setPractice(null);
+      setSelectedSquare(null);
+      setLegalTargets([]);
+      setIsImmersiveMode(false);
+
+      await createSession(difficulty, copy.logoutDone);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "退出失败。";
-      setBanner({
-        tone: "error",
-        text: message,
-      });
+      setBanner({ tone: "error", text: error instanceof Error ? error.message : copy.failed.logout });
     } finally {
       setAuthPending(false);
     }
   }
 
+  function openAuthModal(mode: AuthMode, redirectPath?: string) {
+    setAuthMode(mode);
+    setAuthErrorMessage(null);
+    setIsAuthModalOpen(true);
+    setPostAuthRedirect(normalizeRedirectPath(redirectPath ?? null));
+  }
+
+  function handleOpenVersus() {
+    if (!user) {
+      setBanner({ tone: "info", text: copy.needVersus });
+      openAuthModal("login", "/versus");
+      return;
+    }
+    router.push("/versus");
+  }
+
   function handleOpenLeaderboard() {
     if (!user) {
-      setBanner({
-        tone: "info",
-        text: "登录后即可查看排行榜。",
-      });
+      setBanner({ tone: "info", text: copy.needLeaderboard });
       openAuthModal("login", "/leaderboard");
       return;
     }
-
     router.push("/leaderboard");
   }
 
-  const canUndo = snapshots.length > 1 && !scorePending;
-  const difficultyOptions = Object.entries(difficultyLabels) as Array<[Difficulty, string]>;
-  const scoreGap = user ? Math.max(0, 10 - user.score) : null;
+  const movePairs = practice ? buildMovePairs(practice.moves) : [];
+  const canUndo = Boolean(practice && practice.status === "playing" && practice.snapshotCount > 1 && !actionPending);
+  const canFullscreen = Boolean(practice);
+  const scoreGap = user ? Math.max(0, 10 - user.score) : 0;
   const progress = user ? Math.min(100, (user.score / 10) * 100) : 0;
+  const primaryLabel = practice ? copy.restart : copy.start;
 
   return (
     <>
       <main className="mx-auto flex min-h-screen w-full max-w-[1600px] flex-col px-4 py-5 sm:px-6 lg:px-8">
-        <header className="mb-6 flex flex-col gap-4 rounded-[1.75rem] border border-white/10 bg-slate-950/60 px-5 py-4 shadow-[0_24px_80px_rgba(15,23,42,0.32)] backdrop-blur-2xl lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
-            <Link href="/" className="flex items-center gap-3">
-              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 via-cyan-300 to-indigo-500 text-lg font-black text-slate-950">
-                K
-              </span>
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.26em] text-sky-200/70">
-                  Knightline
-                </p>
-                <p className="mt-1 text-lg font-semibold text-white">Chess Arena</p>
-              </div>
-            </Link>
-
-            <nav className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex h-11 items-center rounded-full border border-sky-400/25 bg-sky-400/12 px-5 text-sm font-semibold text-sky-100">
-                对局大厅
-              </span>
-              <button
-                type="button"
-                onClick={handleOpenLeaderboard}
-                className="inline-flex h-11 items-center rounded-full border border-white/12 bg-white/6 px-5 text-sm font-semibold text-slate-100 transition hover:border-white/20 hover:bg-white/10"
-              >
-                排行榜
-              </button>
-            </nav>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-end gap-3">
-            {user ? (
-              <>
-                <div className="rounded-full border border-white/12 bg-white/6 px-5 py-3 text-right">
-                  <p className="text-sm font-semibold text-white">{user.nickname}</p>
-                  <p className="text-xs text-slate-300">
-                    当前积分 {user.score} · 最近 IP {user.lastIp}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void handleLogout()}
-                  disabled={authPending}
-                  className="inline-flex h-11 items-center rounded-full border border-white/12 px-5 text-sm font-semibold text-slate-100 transition hover:border-white/20 hover:bg-white/8 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {authPending ? "处理中..." : "退出登录"}
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => openAuthModal("login")}
-                className="inline-flex h-11 items-center rounded-full bg-gradient-to-r from-sky-500 via-cyan-400 to-indigo-500 px-5 text-sm font-semibold text-white shadow-[0_12px_36px_rgba(56,189,248,0.28)] transition hover:scale-[1.01]"
-              >
-                登录 / 注册
-              </button>
-            )}
-          </div>
-        </header>
+        <SiteHeader
+          activePage="practice"
+          user={user}
+          pendingAction={authPending}
+          onAuthClick={() => openAuthModal("login")}
+          onLogout={() => {
+            void handleLogout();
+          }}
+          onVersusClick={handleOpenVersus}
+          onLeaderboardClick={handleOpenLeaderboard}
+        />
 
         <section className="relative overflow-hidden rounded-[2rem] border border-white/10 bg-slate-950/55 px-6 py-8 shadow-[0_30px_120px_rgba(15,23,42,0.45)] backdrop-blur-2xl sm:px-8 lg:px-10">
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(56,189,248,0.16),transparent_32%),radial-gradient(circle_at_bottom_right,rgba(99,102,241,0.18),transparent_28%)]" />
-
           <div className="relative space-y-8">
-            <div className="space-y-6">
-              <div className="space-y-4">
-                <div className="inline-flex items-center gap-2 rounded-full border border-sky-400/20 bg-sky-400/10 px-4 py-2 text-xs font-semibold uppercase tracking-[0.25em] text-sky-100">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_18px_rgba(74,222,128,0.75)]" />
-                  Online Chess Match
-                </div>
+            <div className="space-y-4">
+              <div className="inline-flex items-center gap-2 rounded-full border border-sky-400/20 bg-sky-400/10 px-4 py-2 text-xs font-semibold uppercase tracking-[0.25em] text-sky-100">
+                <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_18px_rgba(74,222,128,0.75)]" />
+                {copy.badge}
+              </div>
+              <h1 className="text-4xl font-semibold tracking-tight text-white sm:text-5xl">{copy.title}</h1>
+              <p className="max-w-3xl text-base leading-7 text-slate-300 sm:text-lg">{copy.desc}</p>
+            </div>
 
-                <div className="max-w-4xl space-y-4">
-                  <h1 className="text-4xl font-semibold tracking-tight text-white sm:text-5xl">
-                    在线国际象棋对局大厅
-                  </h1>
-                  <p className="max-w-3xl text-base leading-7 text-slate-300 sm:text-lg">
-                    与三档 AI 实时对弈，支持悔棋、重开、账号积分、排行榜与沉浸式全屏对局。
-                    排行榜现已移入顶部菜单，并要求登录后查看。
+            {user ? (
+              <div className="grid gap-4 rounded-[1.75rem] border border-white/10 bg-white/6 p-5 lg:grid-cols-[minmax(0,1fr)_240px]">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-200/70">{copy.account}</p>
+                  <p className="mt-2 text-2xl font-semibold text-white">
+                    {user.nickname} {"\u00b7"} {user.score} {copy.points}
                   </p>
+                  <p className="mt-2 text-sm leading-6 text-slate-300">{copy.towardBoard(scoreGap)}</p>
                 </div>
-
-                <div className="flex flex-wrap gap-3 text-sm text-slate-200">
-                  <span className="rounded-full border border-white/10 bg-white/8 px-4 py-2">
-                    三档难度
-                  </span>
-                  <span className="rounded-full border border-white/10 bg-white/8 px-4 py-2">
-                    悔棋 / 重开
-                  </span>
-                  <span className="rounded-full border border-white/10 bg-white/8 px-4 py-2">
-                    登录解锁排行榜
-                  </span>
-                  <span className="rounded-full border border-white/10 bg-white/8 px-4 py-2">
-                    全屏对局
-                  </span>
+                <div className="rounded-[1.5rem] border border-emerald-400/15 bg-emerald-400/8 p-4">
+                  <div className="flex items-center justify-between text-sm text-slate-200">
+                    <span>{copy.progress}</span>
+                    <span>{user.score}/10</span>
+                  </div>
+                  <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
+                    <div className="h-full rounded-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all" style={{ width: `${progress}%` }} />
+                  </div>
+                  <p className="mt-3 text-sm text-slate-300">{copy.recentIp(user.lastIp)}</p>
                 </div>
               </div>
+            ) : null}
 
-              {user ? (
-                <div className="grid gap-4 rounded-[1.75rem] border border-white/10 bg-white/6 p-5 lg:grid-cols-[minmax(0,1fr)_240px]">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-200/70">
-                      账号状态
-                    </p>
-                    <p className="mt-2 text-2xl font-semibold text-white">
-                      {user.nickname} · {user.score} 分
-                    </p>
-                    <p className="mt-2 text-sm leading-6 text-slate-300">
-                      {scoreGap === 0
-                        ? "你已解锁排行榜，点击顶部菜单即可进入新页面查看名次。"
-                        : `再赢 ${scoreGap} 局即可解锁排行榜查看权限。`}
-                    </p>
-                  </div>
-
-                  <div className="rounded-[1.5rem] border border-emerald-400/15 bg-emerald-400/8 p-4">
-                    <div className="flex items-center justify-between text-sm text-slate-200">
-                      <span>解锁进度</span>
-                      <span>{user.score}/10</span>
-                    </div>
-                    <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all"
-                        style={{ width: `${progress}%` }}
-                      />
-                    </div>
-                    <p className="mt-3 text-sm text-slate-300">最近登录 IP：{user.lastIp}</p>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex flex-col gap-4 rounded-[1.75rem] border border-white/10 bg-white/6 p-5 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-200/70">
-                      账号与排行榜
-                    </p>
-                    <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-300">
-                      右上角已集成登录与注册入口。登录后可累计胜场积分，达到 10 分即可查看排行榜。
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => openAuthModal("register")}
-                    className="inline-flex h-12 items-center justify-center rounded-full bg-gradient-to-r from-sky-500 via-cyan-400 to-indigo-500 px-5 text-sm font-semibold text-white shadow-[0_12px_36px_rgba(56,189,248,0.28)] transition hover:scale-[1.01]"
-                  >
-                    立即登录 / 注册
-                  </button>
-                </div>
-              )}
-            </div>
+            {banner ? (
+              <div className={["rounded-[1.5rem] border px-4 py-3 text-sm leading-6", getBannerClasses(banner.tone)].join(" ")}>
+                {banner.text}
+              </div>
+            ) : null}
 
             <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-[1.75rem] border border-white/10 bg-white/6 p-4">
                   <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.26em] text-sky-200/70">
-                      当前状态
-                    </p>
-                    <p className="mt-2 text-lg font-semibold text-white">{statusText}</p>
+                    <p className="text-xs font-semibold uppercase tracking-[0.26em] text-sky-200/70">{copy.status}</p>
+                    <p className="mt-2 text-lg font-semibold text-white">{getStatusText(practice)}</p>
                   </div>
                   <div className="text-right text-sm text-slate-300">
-                    <p>执棋方：你使用白棋</p>
-                    <p>AI 难度：{difficultyLabels[difficulty]}</p>
+                    <p>{copy.white}</p>
+                    <p>{copy.ai(difficultyLabels[difficulty])}</p>
                   </div>
                 </div>
 
-                {banner ? (
-                  <div
-                    className={[
-                      "rounded-[1.5rem] border px-4 py-3 text-sm leading-6",
-                      getBannerClasses(banner.tone),
-                    ].join(" ")}
-                  >
-                    {banner.text}
+                {!practice ? (
+                  <div className="rounded-[1.75rem] border border-dashed border-white/12 bg-slate-950/30 p-5">
+                    <p className="text-lg font-semibold text-white">{copy.noSessionTitle}</p>
+                    <p className="mt-2 text-sm leading-6 text-slate-300">{copy.noSessionBody}</p>
+                    <button
+                      type="button"
+                      onClick={() => void handleRestart()}
+                      disabled={actionPending}
+                      className="mt-4 inline-flex min-h-12 items-center justify-center rounded-[1.2rem] bg-gradient-to-r from-sky-500 via-cyan-400 to-indigo-500 px-5 text-sm font-semibold text-white shadow-[0_12px_36px_rgba(56,189,248,0.3)] transition hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-65"
+                    >
+                      {actionPending ? copy.working : copy.start}
+                    </button>
                   </div>
                 ) : null}
 
                 <div className="mx-auto w-full max-w-[960px]">
                   <Chessboard
-                    fen={fen}
+                    fen={practice?.fen ?? new Chess().fen()}
                     selectedSquare={selectedSquare}
                     legalTargets={legalTargets}
-                    disabled={isBotThinking || scorePending}
-                    onSquareClick={handleSquareClick}
+                    disabled={actionPending || !practice || practice.status !== "playing"}
+                    onSquareClick={(square) => {
+                      void handleSquareClick(square);
+                    }}
+                    theme={boardTheme}
                   />
                 </div>
 
                 <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto]">
                   <div className="rounded-[1.75rem] border border-white/10 bg-white/6 p-4">
-                    <p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-200/70">
-                      AI 难度
-                    </p>
+                    <p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-200/70">{copy.difficulty}</p>
                     <div className="mt-3 flex flex-wrap gap-3">
-                      {difficultyOptions.map(([value, label]) => {
-                        const active = value === difficulty;
-
-                        return (
-                          <button
-                            key={value}
-                            type="button"
-                            onClick={() => {
-                              setDifficulty(value);
-                              setBanner({
-                                tone: "info",
-                                text: `难度已切换为 ${label}，新的 AI 策略会立刻生效。`,
-                              });
-                            }}
-                            className={[
-                              "rounded-full px-4 py-2 text-sm font-semibold transition",
-                              active
-                                ? "bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow-[0_10px_30px_rgba(99,102,241,0.35)]"
-                                : "border border-white/10 bg-slate-950/45 text-slate-200 hover:border-white/20 hover:bg-white/8",
-                            ].join(" ")}
-                          >
-                            {label}
-                          </button>
-                        );
-                      })}
+                      {(Object.entries(difficultyLabels) as Array<[Difficulty, string]>).map(([value, label]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          onClick={() => void handleSetDifficulty(value)}
+                          className={[
+                            "rounded-full px-4 py-2 text-sm font-semibold transition",
+                            value === difficulty
+                              ? "bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow-[0_10px_30px_rgba(99,102,241,0.35)]"
+                              : "border border-white/10 bg-slate-950/45 text-slate-200 hover:border-white/20 hover:bg-white/8",
+                          ].join(" ")}
+                        >
+                          {label}
+                        </button>
+                      ))}
                     </div>
                   </div>
-
                   <div className="flex flex-wrap items-stretch gap-3">
-                    <button
-                      type="button"
-                      onClick={handleUndo}
-                      disabled={!canUndo || isBotThinking}
-                      className="inline-flex min-h-14 items-center justify-center rounded-[1.4rem] border border-white/12 bg-white/6 px-5 text-sm font-semibold text-slate-100 transition hover:border-white/20 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45"
-                    >
-                      悔棋
+                    <button type="button" onClick={() => void handleUndo()} disabled={!canUndo} className="inline-flex min-h-14 items-center justify-center rounded-[1.4rem] border border-white/12 bg-white/6 px-5 text-sm font-semibold text-slate-100 transition hover:border-white/20 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45">
+                      {copy.undo}
                     </button>
-                    <button
-                      type="button"
-                      onClick={handleRestart}
-                      disabled={scorePending}
-                      className="inline-flex min-h-14 items-center justify-center rounded-[1.4rem] bg-gradient-to-r from-sky-500 via-cyan-400 to-indigo-500 px-5 text-sm font-semibold text-white shadow-[0_12px_36px_rgba(56,189,248,0.3)] transition hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-65"
-                    >
-                      重开
+                    <button type="button" onClick={() => void handleRestart()} disabled={actionPending} className="inline-flex min-h-14 items-center justify-center rounded-[1.4rem] bg-gradient-to-r from-sky-500 via-cyan-400 to-indigo-500 px-5 text-sm font-semibold text-white shadow-[0_12px_36px_rgba(56,189,248,0.3)] transition hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-65">
+                      {actionPending ? copy.working : primaryLabel}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsImmersiveMode(true)}
-                      className="inline-flex min-h-14 items-center justify-center rounded-[1.4rem] border border-cyan-400/25 bg-cyan-400/10 px-5 text-sm font-semibold text-cyan-100 transition hover:border-cyan-300/40 hover:bg-cyan-400/16"
-                    >
-                      全屏对局
+                    <button type="button" onClick={() => setIsImmersiveMode(true)} disabled={!canFullscreen} className="inline-flex min-h-14 items-center justify-center rounded-[1.4rem] border border-cyan-400/25 bg-cyan-400/10 px-5 text-sm font-semibold text-cyan-100 transition hover:border-cyan-300/40 hover:bg-cyan-400/16 disabled:cursor-not-allowed disabled:opacity-45">
+                      {copy.fullscreen}
                     </button>
                   </div>
                 </div>
               </div>
 
               <aside className="space-y-4">
+                <BoardThemeSelector theme={boardTheme} onChange={setBoardTheme} copy={copy.theme} />
                 <div className="rounded-[1.75rem] border border-white/10 bg-white/6 p-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-200/70">
-                        对局信息
-                      </p>
-                      <p className="mt-2 text-2xl font-semibold text-white">{movePairs.length}</p>
-                      <p className="text-sm text-slate-300">已完成回合数</p>
-                    </div>
-                    <div className="text-right text-sm text-slate-300">
-                      <p>{isBotThinking ? "AI 思考中" : "等待你的落子"}</p>
-                      <p>{user ? `当前积分 ${user.score}` : "游客对局不累计积分"}</p>
-                    </div>
-                  </div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-200/70">{copy.info}</p>
+                  <p className="mt-2 text-2xl font-semibold text-white">{movePairs.length}</p>
+                  <p className="text-sm text-slate-300">{copy.turns}</p>
                 </div>
-
                 <div className="rounded-[1.75rem] border border-white/10 bg-white/6 p-4">
-                  <div className="flex items-end justify-between">
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-200/70">
-                        着法记录
-                      </p>
-                      <p className="mt-2 text-sm text-slate-300">
-                        最近对局回合会实时展示在这里。
-                      </p>
-                    </div>
-                  </div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-200/70">{copy.moves}</p>
                   <div className="mt-4 max-h-[420px] overflow-y-auto rounded-3xl border border-white/8 bg-slate-950/35">
                     {movePairs.length === 0 ? (
-                      <div className="px-4 py-10 text-center text-sm text-slate-400">
-                        开始走子后，这里会展示白方与 AI 的每一步。
-                      </div>
+                      <div className="px-4 py-10 text-center text-sm text-slate-400">{copy.movesEmpty}</div>
                     ) : (
                       <div className="divide-y divide-white/8">
                         {movePairs.map((pair) => (
-                          <div
-                            key={pair.turn}
-                            className="grid grid-cols-[58px_1fr_1fr] items-center gap-3 px-4 py-3 text-sm"
-                          >
+                          <div key={pair.turn} className="grid grid-cols-[58px_1fr_1fr] items-center gap-3 px-4 py-3 text-sm">
                             <span className="font-semibold text-sky-100">{pair.turn}.</span>
-                            <span className="truncate rounded-full bg-white/7 px-3 py-1.5 text-white">
-                              {pair.white}
-                            </span>
-                            <span className="truncate rounded-full bg-white/7 px-3 py-1.5 text-slate-200">
-                              {pair.black || "-"}
-                            </span>
+                            <span className="truncate rounded-full bg-white/7 px-3 py-1.5 text-white">{pair.white}</span>
+                            <span className="truncate rounded-full bg-white/7 px-3 py-1.5 text-slate-200">{pair.black || "-"}</span>
                           </div>
                         ))}
                       </div>
@@ -810,104 +699,41 @@ export function ChessArena({ initialUser }: ChessArenaProps) {
         </section>
       </main>
 
-      {isAuthModalOpen ? (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/82 p-4 backdrop-blur-md">
-          <div className="absolute inset-0" aria-hidden="true" onClick={closeAuthModal} />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="auth-dialog-title"
-            className="relative z-10 w-full max-w-lg rounded-[2rem] border border-white/10 bg-slate-950/92 p-6 shadow-[0_30px_120px_rgba(15,23,42,0.55)]"
-          >
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-200/70">
-                  账号入口
-                </p>
-                <h2 id="auth-dialog-title" className="mt-3 text-2xl font-semibold text-white">
-                  {authMode === "login" ? "登录继续对局" : "注册新账号"}
-                </h2>
-                <p className="mt-2 text-sm leading-6 text-slate-300">
-                  登录后即可累计积分，并在解锁后查看排行榜页面。
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={closeAuthModal}
-                className="inline-flex h-10 items-center justify-center rounded-full border border-white/12 px-4 text-sm font-semibold text-slate-200 transition hover:border-white/20 hover:bg-white/8"
-              >
-                关闭
-              </button>
-            </div>
-
-            <div className="mt-6">
-              <AuthPanel
-                mode={authMode}
-                pending={authPending}
-                onModeChange={setAuthMode}
-                onAuthenticate={handleAuthenticate}
-              />
-            </div>
-          </div>
-        </div>
-      ) : null}
+      <AuthDialog
+        open={isAuthModalOpen}
+        mode={authMode}
+        pending={authPending}
+        errorMessage={authErrorMessage}
+        onClose={closeAuthModal}
+        onModeChange={handleAuthModeChange}
+        onAuthenticate={handleAuthenticate}
+        onErrorDismiss={() => setAuthErrorMessage(null)}
+      />
 
       {isImmersiveMode ? (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-[radial-gradient(circle_at_top,rgba(56,189,248,0.18),transparent_30%),linear-gradient(180deg,#050816_0%,#040611_100%)] px-4 py-6 sm:px-6">
-          <div className="mx-auto flex min-h-full w-full max-w-[1220px] flex-col justify-center gap-6">
-            <div className="rounded-[1.75rem] border border-white/10 bg-slate-950/72 p-5 backdrop-blur-2xl">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.26em] text-sky-200/70">
-                    全屏对局
-                  </p>
-                  <p className="mt-2 text-2xl font-semibold text-white">{statusText}</p>
-                  {banner ? (
-                    <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300">
-                      {banner.text}
-                    </p>
-                  ) : null}
-                </div>
-                <div className="text-sm text-slate-300">
-                  <p>AI 难度：{difficultyLabels[difficulty]}</p>
-                  <p>{user ? `${user.nickname} · ${user.score} 分` : "游客模式"}</p>
-                </div>
-              </div>
-            </div>
-
+          <div className="mx-auto flex min-h-full w-full max-w-[1100px] flex-col items-center justify-center gap-6">
             <div className="mx-auto w-full max-w-[min(92vh,860px)]">
               <Chessboard
-                fen={fen}
+                fen={practice?.fen ?? new Chess().fen()}
                 selectedSquare={selectedSquare}
                 legalTargets={legalTargets}
-                disabled={isBotThinking || scorePending}
-                onSquareClick={handleSquareClick}
+                disabled={actionPending || !practice || practice.status !== "playing"}
+                onSquareClick={(square) => {
+                  void handleSquareClick(square);
+                }}
+                theme={boardTheme}
               />
             </div>
-
             <div className="flex flex-wrap justify-center gap-3">
-              <button
-                type="button"
-                onClick={handleUndo}
-                disabled={!canUndo || isBotThinking}
-                className="inline-flex min-h-14 items-center justify-center rounded-[1.4rem] border border-white/12 bg-white/6 px-5 text-sm font-semibold text-slate-100 transition hover:border-white/20 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                悔棋
+              <button type="button" onClick={() => void handleUndo()} disabled={!canUndo} className="inline-flex min-h-14 items-center justify-center rounded-[1.4rem] border border-white/12 bg-white/6 px-5 text-sm font-semibold text-slate-100 transition hover:border-white/20 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45">
+                {copy.undo}
               </button>
-              <button
-                type="button"
-                onClick={handleRestart}
-                disabled={scorePending}
-                className="inline-flex min-h-14 items-center justify-center rounded-[1.4rem] bg-gradient-to-r from-sky-500 via-cyan-400 to-indigo-500 px-5 text-sm font-semibold text-white shadow-[0_12px_36px_rgba(56,189,248,0.3)] transition hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-65"
-              >
-                重开
+              <button type="button" onClick={() => void handleRestart()} disabled={actionPending} className="inline-flex min-h-14 items-center justify-center rounded-[1.4rem] bg-gradient-to-r from-sky-500 via-cyan-400 to-indigo-500 px-5 text-sm font-semibold text-white shadow-[0_12px_36px_rgba(56,189,248,0.3)] transition hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-65">
+                {actionPending ? copy.working : primaryLabel}
               </button>
-              <button
-                type="button"
-                onClick={() => setIsImmersiveMode(false)}
-                className="inline-flex min-h-14 items-center justify-center rounded-[1.4rem] border border-cyan-400/25 bg-cyan-400/10 px-5 text-sm font-semibold text-cyan-100 transition hover:border-cyan-300/40 hover:bg-cyan-400/16"
-              >
-                取消全屏
+              <button type="button" onClick={() => setIsImmersiveMode(false)} className="inline-flex min-h-14 items-center justify-center rounded-[1.4rem] border border-cyan-400/25 bg-cyan-400/10 px-5 text-sm font-semibold text-cyan-100 transition hover:border-cyan-300/40 hover:bg-cyan-400/16">
+                {copy.exitFullscreen}
               </button>
             </div>
           </div>
@@ -916,3 +742,5 @@ export function ChessArena({ initialUser }: ChessArenaProps) {
     </>
   );
 }
+
+

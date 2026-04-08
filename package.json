@@ -3,10 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "node server.mjs",
-    "build": "node -e \"console.log('No build step required for local deployment.')\"",
-    "start": "node server.mjs",
-    "lint": "eslint"
+    "dev": "next dev",
+    "build": "node scripts/build-next.cjs",
+    "start": "node .next/standalone/server.js",
+    "lint": "eslint .",
+    "typecheck": "node -e \"require('fs').rmSync('.next/dev/types', { recursive: true, force: true })\" && tsc --noEmit",
+    "test": "node -e \"require('fs').rmSync('.test-dist', { recursive: true, force: true })\" && tsc -p tsconfig.tests.json && node .test-dist/tests/run-tests.js && node -e \"require('fs').rmSync('.test-dist', { recursive: true, force: true })\""
   },
   "dependencies": {
     "chess.js": "^1.4.0",
